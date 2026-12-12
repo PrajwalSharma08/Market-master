@@ -124,24 +124,18 @@ def serialize_user(user: Optional[User]) -> Optional[dict]:
 
 
 def _send_otp_email(to_email: str, code: str) -> tuple[bool, str]:
-    """Send 6-digit OTP over SMTP TLS/SSL. Never leaks OTP in API responses."""
-    if not (Config.SMTP_HOST and Config.SMTP_USER and Config.SMTP_PASS):
-        if Config.ALLOW_DEV_OTP_LOG:
-            logger.warning("[DEV OTP] Email=%s Code=%s (valid %ds)", to_email, code, Config.OTP_TTL_SECONDS)
-            return True, "dev_console"
-        return False, "smtp_not_configured"
+    """Send 6-digit OTP via HTTPS Email API (Brevo/Resend/Webhook) or SMTP.
 
-    msg = EmailMessage()
-    msg["Subject"] = f"{code} is your {Config.BUSINESS_NAME} login code"
-    msg["From"] = f"{Config.SMTP_FROM_NAME} <{Config.SMTP_FROM_EMAIL}>"
-    msg["To"] = to_email
-    msg.set_content(
+    HTTPS providers take priority because cloud platforms (e.g. Render Free Tier)
+    block outbound SMTP ports 25/465/587. Never leaks OTP in API responses.
+    """
+    subject = f"{code} is your {Config.BUSINESS_NAME} login code"
+    text_body = (
         f"Your one-time verification code for {Config.BUSINESS_NAME} is: {code}\n\n"
         f"This code expires in {Config.OTP_TTL_SECONDS // 60} minutes.\n"
         "If you did not request this login, safely ignore this email."
     )
-    msg.add_alternative(
-        f"""
+    html_body = f"""
         <div style="font-family:Inter,Arial,sans-serif;background:#090d16;color:#f1f5f9;padding:28px;border-radius:12px;max-width:460px;">
           <h2 style="margin:0 0 8px;color:#3b82f6;">{Config.BUSINESS_NAME}</h2>
           <p style="color:#94a3b8;font-size:14px;">Use this one-time verification code to sign in securely:</p>
@@ -150,9 +144,94 @@ def _send_otp_email(to_email: str, code: str) -> tuple[bool, str]:
           </div>
           <p style="color:#64748b;font-size:12px;">Valid for {Config.OTP_TTL_SECONDS // 60} minutes. Never share this OTP with anyone.</p>
         </div>
-        """,
-        subtype="html",
-    )
+    """
+    sender_email = Config.SMTP_FROM_EMAIL or Config.SUPPORT_EMAIL
+
+    if Config.BREVO_API_KEY:
+        try:
+            resp = requests.post(
+                "https://api.brevo.com/v3/smtp/email",
+                headers={
+                    "api-key": Config.BREVO_API_KEY,
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+                json={
+                    "sender": {"name": Config.SMTP_FROM_NAME, "email": sender_email},
+                    "to": [{"email": to_email}],
+                    "subject": subject,
+                    "htmlContent": html_body,
+                    "textContent": text_body,
+                },
+                timeout=12,
+            )
+            if resp.ok:
+                return True, "brevo"
+            logger.error("Brevo email error (%s): %s", resp.status_code, resp.text[:300])
+            return False, "email_provider_error"
+        except Exception as exc:
+            logger.exception("Brevo send exception: %s", exc)
+            return False, "email_provider_error"
+
+    if Config.RESEND_API_KEY:
+        try:
+            resp = requests.post(
+                "https://api.resend.com/emails",
+                headers={
+                    "Authorization": f"Bearer {Config.RESEND_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "from": f"{Config.SMTP_FROM_NAME} <{sender_email}>",
+                    "to": [to_email],
+                    "subject": subject,
+                    "html": html_body,
+                    "text": text_body,
+                },
+                timeout=12,
+            )
+            if resp.ok:
+                return True, "resend"
+            logger.error("Resend email error (%s): %s", resp.status_code, resp.text[:300])
+            return False, "email_provider_error"
+        except Exception as exc:
+            logger.exception("Resend send exception: %s", exc)
+            return False, "email_provider_error"
+
+    if Config.EMAIL_WEBHOOK_URL:
+        try:
+            resp = requests.post(
+                Config.EMAIL_WEBHOOK_URL,
+                json={
+                    "secret": Config.EMAIL_WEBHOOK_SECRET,
+                    "to": to_email,
+                    "subject": subject,
+                    "text": text_body,
+                    "html": html_body,
+                },
+                timeout=15,
+            )
+            data = resp.json() if resp.content else {}
+            if resp.ok and data.get("ok"):
+                return True, "webhook"
+            logger.error("Email webhook error (%s): %s", resp.status_code, resp.text[:300])
+            return False, "email_provider_error"
+        except Exception as exc:
+            logger.exception("Email webhook exception: %s", exc)
+            return False, "email_provider_error"
+
+    if not (Config.SMTP_HOST and Config.SMTP_USER and Config.SMTP_PASS):
+        if Config.ALLOW_DEV_OTP_LOG:
+            logger.warning("[DEV OTP] Email=%s Code=%s (valid %ds)", to_email, code, Config.OTP_TTL_SECONDS)
+            return True, "dev_console"
+        return False, "smtp_not_configured"
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = f"{Config.SMTP_FROM_NAME} <{sender_email}>"
+    msg["To"] = to_email
+    msg.set_content(text_body)
+    msg.add_alternative(html_body, subtype="html")
 
     try:
         if Config.SMTP_PORT == 465 and not Config.SMTP_USE_TLS:
@@ -178,13 +257,19 @@ def _send_otp_email(to_email: str, code: str) -> tuple[bool, str]:
 @auth_bp.route("/api/auth/me")
 def api_auth_me():
     user = get_current_user()
+    has_live_email = bool(
+        Config.BREVO_API_KEY
+        or Config.RESEND_API_KEY
+        or Config.EMAIL_WEBHOOK_URL
+        or (Config.SMTP_HOST and Config.SMTP_USER and Config.SMTP_PASS)
+    )
     return jsonify({
         "user": serialize_user(user),
         "csrf_token": get_csrf_token(),
         "providers": {
             "google": bool(Config.GOOGLE_CLIENT_ID and Config.GOOGLE_CLIENT_SECRET),
-            "email_otp": bool(Config.SMTP_HOST and Config.SMTP_USER and Config.SMTP_PASS) or Config.ALLOW_DEV_OTP_LOG,
-            "smtp_live": bool(Config.SMTP_HOST and Config.SMTP_USER and Config.SMTP_PASS),
+            "email_otp": has_live_email or Config.ALLOW_DEV_OTP_LOG,
+            "smtp_live": has_live_email,
             "instamojo": bool(Config.INSTAMOJO_API_KEY and Config.INSTAMOJO_AUTH_TOKEN and Config.INSTAMOJO_SALT),
         },
     })
@@ -294,7 +379,7 @@ def api_otp_request():
     log_audit(db, "otp_sent", detail=f"{email}:{channel}")
     return jsonify({
         "ok": True,
-        "message": "6-digit OTP sent to your email." if channel == "smtp" else "Dev mode: check server console for 6-digit OTP.",
+        "message": "6-digit OTP sent to your email." if channel != "dev_console" else "Dev mode: check server console for 6-digit OTP.",
         "dev_mode": channel == "dev_console",
         "cooldown_seconds": Config.OTP_RESEND_COOLDOWN_SECONDS,
     })

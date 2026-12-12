@@ -175,12 +175,20 @@ class Config:
     GOOGLE_CLIENT_ID: str = (os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
     GOOGLE_CLIENT_SECRET: str = (os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip()
 
-    # Email OTP (SMTP)
+    # Email OTP (HTTPS APIs recommended on cloud hosts like Render + SMTP fallback)
+    BREVO_API_KEY: str = (os.environ.get("BREVO_API_KEY") or "").strip()
+    RESEND_API_KEY: str = (os.environ.get("RESEND_API_KEY") or "").strip()
+    EMAIL_WEBHOOK_URL: str = (os.environ.get("EMAIL_WEBHOOK_URL") or "").strip()
+    EMAIL_WEBHOOK_SECRET: str = (os.environ.get("EMAIL_WEBHOOK_SECRET") or "").strip()
     SMTP_HOST: str = (os.environ.get("SMTP_HOST") or "").strip()
     SMTP_PORT: int = int(os.environ.get("SMTP_PORT") or "587")
     SMTP_USE_TLS: bool = _env_bool("SMTP_USE_TLS", True)
     SMTP_USER: str = (os.environ.get("SMTP_USER") or "").strip()
-    SMTP_PASS: str = (os.environ.get("SMTP_PASS") or "").strip()
+    SMTP_PASS: str = (
+        (os.environ.get("SMTP_PASS") or "").replace(" ", "").strip()
+        if (os.environ.get("SMTP_HOST") or "").strip().lower() == "smtp.gmail.com"
+        else (os.environ.get("SMTP_PASS") or "").strip()
+    )
     SMTP_FROM_EMAIL: str = (os.environ.get("SMTP_FROM_EMAIL") or SMTP_USER).strip()
     SMTP_FROM_NAME: str = (os.environ.get("SMTP_FROM_NAME") or "Market Master Lab").strip()
     ALLOW_DEV_OTP_LOG: bool = _env_bool("ALLOW_DEV_OTP_LOG", not IS_PRODUCTION) and not IS_PRODUCTION

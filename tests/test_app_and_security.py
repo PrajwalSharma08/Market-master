@@ -177,6 +177,21 @@ class MarketMasterBusinessSecurityTests(unittest.TestCase):
         )
         self.assertEqual(r_replay.status_code, 400)
 
+        # Brevo HTTPS API email provider test (port 443 cloud delivery)
+        mock_brevo = MagicMock()
+        mock_brevo.ok = True
+        with patch.object(Config, "BREVO_API_KEY", "xkeysib-test-key"), \
+             patch("auth.requests.post", return_value=mock_brevo) as brevo_spy:
+            r_brevo = self.client.post(
+                "/api/auth/otp/request",
+                json={"email": "brevo@example.com"},
+                headers={"X-CSRF-Token": new_csrf},
+            )
+            self.assertEqual(r_brevo.status_code, 200)
+            self.assertFalse(r_brevo.get_json()["dev_mode"])
+            self.assertEqual(r_brevo.get_json()["message"], "6-digit OTP sent to your email.")
+            self.assertIn("api.brevo.com", brevo_spy.call_args.args[0])
+
     # ------------------------------------------------------------------
     # 3. Google OAuth Security & Open Redirect Guard
     # ------------------------------------------------------------------
