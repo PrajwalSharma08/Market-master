@@ -64,14 +64,24 @@
     return [...exact, ...prefix, ...contains].slice(0, 50);
   }
 
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   function highlight(text, q) {
-    if (!q) return text;
-    const idx = text.toLowerCase().indexOf(q.toLowerCase());
-    if (idx < 0) return text;
+    const raw = String(text || "");
+    if (!q) return escapeHtml(raw);
+    const idx = raw.toLowerCase().indexOf(q.toLowerCase());
+    if (idx < 0) return escapeHtml(raw);
     return (
-      text.slice(0, idx) +
-      `<mark>${text.slice(idx, idx + q.length)}</mark>` +
-      text.slice(idx + q.length)
+      escapeHtml(raw.slice(0, idx)) +
+      `<mark>${escapeHtml(raw.slice(idx, idx + q.length))}</mark>` +
+      escapeHtml(raw.slice(idx + q.length))
     );
   }
 
@@ -140,7 +150,7 @@
         const html = rows.map((r, i) => {
           const sym = highlight(r.symbol || "", q);
           const name = r.name ? `<span class="ac-name">${highlight(r.name, q)}</span>` : "";
-          const ex   = r.exchange ? `<span class="ac-ex">${r.exchange}</span>` : "";
+          const ex   = r.exchange ? `<span class="ac-ex">${escapeHtml(r.exchange)}</span>` : "";
           return `<div class="ac-row${i === 0 ? " is-selected" : ""}" data-idx="${i}" role="option">
             <span class="ac-sym">${sym}</span>${name}${ex}
           </div>`;

@@ -12,6 +12,8 @@ synthesise ``3m``, ``2h`` and ``4h`` bars from finer-grained data.
 
 from __future__ import annotations
 
+import threading
+import time
 from typing import Optional
 
 import pandas as pd
@@ -106,6 +108,45 @@ def _resample(df: pd.DataFrame, rule: str) -> pd.DataFrame:
     return out.dropna(subset=["Open", "Close"])
 
 
+# Lightweight quote period per interval (avoids pulling 2y/60d on 5s polling)
+_QUOTE_PERIOD_FOR: dict[str, str] = {
+    "1m":  "1d",
+    "3m":  "1d",
+    "5m":  "1d",
+    "15m": "5d",
+    "30m": "5d",
+    "1h":  "5d",
+    "2h":  "5d",
+    "4h":  "5d",
+    "1d":  "5d",
+    "1w":  "1mo",
+}
+
+_HISTORY_CACHE_TTL = 45.0
+_QUOTE_CACHE_TTL   = 5.0
+_CACHE_LOCK = threading.Lock()
+_CACHE: dict[tuple[str, str, str], tuple[float, pd.DataFrame]] = {}
+
+
+def _cached_fetch_native(symbol: str, native_interval: str, period: str, ttl: float) -> pd.DataFrame:
+    key = (symbol.upper(), native_interval, period)
+    now = time.monotonic()
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+        if hit and (now - hit[0]) < ttl:
+            return hit[1].copy()
+
+    df = _fetch_native(symbol, native_interval, period)
+    with _CACHE_LOCK:
+        if len(_CACHE) > 256:
+            # Evict oldest entries to prevent unbounded memory growth
+            oldest = sorted(_CACHE.items(), key=lambda kv: kv[1][0])[:64]
+            for k, _ in oldest:
+                _CACHE.pop(k, None)
+        _CACHE[key] = (now, df)
+    return df.copy()
+
+
 class YFinanceSource:
     name = "yfinance"
     suggested_symbols = [
@@ -115,18 +156,19 @@ class YFinanceSource:
         "^NSEI", "^BSESN", "^NSEBANK",
     ]
 
-    def _frame_for(self, symbol: str, interval: str) -> pd.DataFrame:
+    def _frame_for(self, symbol: str, interval: str, *, for_quote: bool = False) -> pd.DataFrame:
         if interval not in _INTERVAL_MAP:
             raise ValueError(f"unsupported interval: {interval}")
         native, rule = _INTERVAL_MAP[interval]
-        period = _PERIOD_FOR[interval]
-        df = _fetch_native(symbol, native, period)
+        period = _QUOTE_PERIOD_FOR[interval] if for_quote else _PERIOD_FOR[interval]
+        ttl = _QUOTE_CACHE_TTL if for_quote else _HISTORY_CACHE_TTL
+        df = _cached_fetch_native(symbol, native, period, ttl)
         if rule:
             df = _resample(df, rule)
         return df
 
     def history(self, symbol: str, interval: str, lookback: int) -> list[Bar]:
-        df = self._frame_for(symbol, interval)
+        df = self._frame_for(symbol, interval, for_quote=False)
         if df.empty:
             return []
         if lookback and len(df) > lookback:
@@ -134,12 +176,11 @@ class YFinanceSource:
         return _df_to_bars(df)
 
     def quote(self, symbol: str, interval: str) -> Bar | None:
-        # Pull a small recent window so we always have a valid "last bar".
-        # Two bars give us a safety margin for resampling boundary effects.
-        df = self._frame_for(symbol, interval)
+        df = self._frame_for(symbol, interval, for_quote=True)
         if df.empty:
             return None
-        return _df_to_bars(df.iloc[-1:])[0] if len(df) else None
+        bars = _df_to_bars(df.iloc[-1:])
+        return bars[0] if bars else None
 
 
 register(YFinanceSource())

@@ -3,22 +3,25 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <title>Market Master — Live Multi-Chart Trading Dashboard</title>
+  <meta name="csrf-token" content="{{ csrf_token }}" />
+  <title>{% if current_user and current_user.active_batch %}{{ current_user.active_batch.org_name }} · {% endif %}{{ business_name }} — Live Charting, Replay &amp; Paper Lab</title>
 
-  <!-- Web App & Mobile Meta Tags -->
   <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/icon.svg') }}">
   <meta name="theme-color" content="#0f172a" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Market Master" />
-  
-  <!-- Premium Fonts -->
+  <meta name="apple-mobile-web-app-title" content="{{ business_name }}" />
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  
   <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}" />
+
+  {% if current_user and current_user.active_batch %}
+  <style>:root { --accent: {{ current_user.active_batch.brand_color }}; }</style>
+  {% endif %}
 </head>
 <body>
   <header class="toolbar">
@@ -30,8 +33,13 @@
         </svg>
       </div>
       <div class="brand__title">
+        {% if current_user and current_user.active_batch %}
+        <span class="brand__name">{{ current_user.active_batch.org_name }}</span>
+        <a href="/educator" class="brand__badge" style="text-decoration:none;" title="Manage or switch cohort">{{ current_user.active_batch.name }}</a>
+        {% else %}
         <span class="brand__name">MARKET MASTER</span>
-        <span class="brand__badge">PRO</span>
+        <span class="brand__badge">LAB</span>
+        {% endif %}
       </div>
     </div>
 
@@ -48,6 +56,13 @@
       </div>
     </div>
 
+    <nav class="toolbar__nav">
+      <a href="/journal" class="nav-pill">Journal</a>
+      <a href="/educator" class="nav-pill">Cohorts</a>
+      <a href="/pricing" class="nav-pill nav-pill--accent">Pricing</a>
+      <a href="/download" class="nav-pill">App</a>
+    </nav>
+
     <div class="toolbar__spacer"></div>
 
     <div class="toolbar__group toolbar__group--status" aria-live="polite">
@@ -55,14 +70,36 @@
         <span class="conn-pill__dot"></span>
         <span class="conn-pill__label">Hyperliquid: idle</span>
       </span>
-      <span class="conn-pill conn-pill--live">
-        <span class="conn-pill__dot conn-pill__dot--green"></span>
-        <span class="conn-pill__label">System: Active</span>
+
+      {% if current_user %}
+      <a href="/journal" class="wallet-pill" id="wallet-pill" title="Open Paper Trading Wallet &amp; Journal">
+        Wallet: &#8377;{{ "{:,.0f}".format(current_user.active_batch.cash if current_user.active_batch else current_user.paper_cash) }}
+      </a>
+      <span class="user-pill">
+        <span class="user-pill__name">{{ current_user.name }}</span>
+        <span class="user-pill__tier">{{ current_user.plan.upper() }}</span>
       </span>
+      <button type="button" id="logout-btn" class="nav-pill nav-pill--btn">Sign Out</button>
+      {% else %}
+      <a href="/login" class="nav-pill nav-pill--cta">Sign In / Free &#8377;10L Lab</a>
+      {% endif %}
     </div>
   </header>
 
-  <main class="grid" id="grid" data-count="4"></main>
+  <main class="grid" id="grid" data-count="2"></main>
+
+  <!-- Upgrade / Unlock Modal -->
+  <div class="mm-modal-backdrop" id="upgrade-modal" hidden>
+    <div class="mm-modal" role="dialog" aria-modal="true" aria-labelledby="upgrade-modal-title">
+      <h3 id="upgrade-modal-title">Unlock Pro &amp; Cohort Features</h3>
+      <p id="upgrade-modal-msg">Upgrade to Pro or join an Educator Cohort to unlock 4–8 simultaneous charts and Bar-by-Bar Market Replay.</p>
+      <div class="mm-modal__actions">
+        <a href="/pricing" class="bt-run" style="text-decoration:none;text-align:center;">View Plans (From &#8377;299/mo)</a>
+        <a href="/educator" class="nav-pill" style="padding:10px 14px;text-align:center;">Join Educator Cohort</a>
+        <button type="button" id="upgrade-modal-close" class="nav-pill nav-pill--btn" style="padding:10px 14px;">Close</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Pane template cloned per chart pane. -->
   <template id="pane-template">
@@ -71,8 +108,8 @@
         <div class="pane__controls">
           <div class="pane__select-wrapper">
             <select class="pane__source" aria-label="Data source">
-              <option value="hyperliquid">Hyperliquid (Crypto)</option>
-              <option value="yfinance">Stocks (NSE/BSE)</option>
+              <option value="hyperliquid">Crypto (HL)</option>
+              <option value="yfinance">NSE / BSE</option>
               <option value="forex">Forex</option>
             </select>
           </div>
@@ -107,6 +144,14 @@
             </svg>
             <span class="pane__btn-text">Backtest</span>
           </button>
+          <button type="button" class="pane__btn pane__replay" title="Bar-by-Bar Market Replay" aria-label="Replay">
+            <span class="pane__btn-icon">&#9198;</span>
+            <span class="pane__btn-text">Replay</span>
+          </button>
+          <button type="button" class="pane__btn pane__paper" title="Paper Trade Order Ticket" aria-label="Paper Trade">
+            <span class="pane__btn-icon">&#8377;</span>
+            <span class="pane__btn-text">Trade</span>
+          </button>
           <button type="button" class="pane__btn pane__btn--icon-only pane__refresh" title="Reload History" aria-label="Reload history">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
               <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"></path>
@@ -124,19 +169,17 @@
     </section>
   </template>
 
-  <!--
-    Lightweight Charts v5: vendored copy first, CDN fallback if missing.
-    Run ``python _fetch_vendor.py`` to vendor it for offline operation.
-  -->
+  <script>
+    window.__INITIAL_USER__ = {{ current_user | tojson | safe }};
+  </script>
+
   <script
     src="{{ url_for('static', filename='vendor/lightweight-charts.standalone.production.js') }}"
     onerror="var n=document.createElement('script');n.src='https://unpkg.com/lightweight-charts@5.0.7/dist/lightweight-charts.standalone.production.js';document.head.appendChild(n);"></script>
 
-  <!-- Data clients -->
   <script src="{{ url_for('static', filename='js/yfinance.js') }}"></script>
   <script src="{{ url_for('static', filename='js/hyperliquid.js') }}"></script>
 
-  <!-- Indicator framework + bundled indicators (overlays + oscillators) -->
   <script src="{{ url_for('static', filename='js/indicators/math.js') }}"></script>
   <script src="{{ url_for('static', filename='js/indicators/overlays.js') }}"></script>
   <script src="{{ url_for('static', filename='js/indicators/oscillators.js') }}"></script>
@@ -144,21 +187,20 @@
   <script src="{{ url_for('static', filename='js/ind_manager.js') }}"></script>
   <script src="{{ url_for('static', filename='js/ind_popover.js') }}"></script>
 
-  <!-- Strategies + backtest engine -->
   <script src="{{ url_for('static', filename='js/strategies/all.js') }}"></script>
   <script src="{{ url_for('static', filename='js/backtest.js') }}"></script>
   <script src="{{ url_for('static', filename='js/backtest_panel.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/replay.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/paper_drawer.js') }}"></script>
 
-  <!-- UI components -->
   <script src="{{ url_for('static', filename='js/autocomplete.js') }}"></script>
   <script src="{{ url_for('static', filename='js/pane.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 
-  <!-- Service Worker Registration for Mobile App Support -->
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register("{{ url_for('static', filename='sw.js') }}").catch(err => console.log('SW reg error:', err));
+        navigator.serviceWorker.register("{{ url_for('static', filename='sw.js') }}").catch(() => {});
       });
     }
   </script>

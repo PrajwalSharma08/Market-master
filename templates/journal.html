@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="csrf-token" content="{{ csrf_token }}" />
+  <title>Trading Journal &amp; Strategy Lab — {{ business_name }}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/icon.svg') }}">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #090d16; color: #f1f5f9; font-family: 'Inter', system-ui, sans-serif; padding-bottom: 50px; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; background: rgba(15,23,42,0.92); border-bottom: 1px solid rgba(255,255,255,0.08); flex-wrap: wrap; gap: 12px; }
+    header nav a { color: #cbd5e1; text-decoration: none; font-size: 13px; font-weight: 600; margin-left: 16px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-family: 'Outfit', sans-serif; font-weight: 800; color: #fff; text-decoration: none; }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 20px; }
+    .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 20px; }
+    @media (max-width: 820px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+    .kpi { background: #151d30; border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; padding: 16px; }
+    .kpi span { display: block; font-size: 11px; text-transform: uppercase; color: #94a3b8; margin-bottom: 6px; font-weight: 700; }
+    .kpi b { font-family: 'JetBrains Mono', monospace; font-size: 19px; }
+    .bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+    .tabs { display: inline-flex; background: #151d30; border: 1px solid rgba(255,255,255,0.1); border-radius: 9px; padding: 3px; gap: 4px; }
+    .tabs button { border: none; background: transparent; color: #94a3b8; padding: 7px 14px; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 12.5px; }
+    .tabs button.active { background: #3b82f6; color: #fff; }
+    .btn { background: #3b82f6; color: #fff; border: none; border-radius: 8px; padding: 8px 14px; font-weight: 700; font-size: 12.5px; cursor: pointer; text-decoration: none; display: inline-block; }
+    .btn-ghost { background: transparent; border: 1px solid rgba(255,255,255,0.16); color: #cbd5e1; }
+    .btn-danger { background: rgba(255,61,113,0.18); border: 1px solid rgba(255,61,113,0.4); color: #fda4af; }
+    .card { background: #151d30; border: 1px solid rgba(255,255,255,0.09); border-radius: 14px; padding: 20px; margin-bottom: 22px; overflow-x: auto; }
+    h3 { font-family: 'Outfit', sans-serif; margin-top: 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 720px; }
+    th, td { padding: 10px 10px; border-bottom: 1px solid rgba(255,255,255,0.07); text-align: left; }
+    th { color: #94a3b8; font-size: 11px; text-transform: uppercase; }
+    .ok { color: #00e676; font-weight: 700; }
+    .bad { color: #ff3d71; font-weight: 700; }
+    input.inline-note, select.inline-mood { background: #0f172a; color: #f1f5f9; border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; padding: 5px 8px; font-size: 12px; }
+    .msg { padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 13px; }
+    .msg.ok-box { background: rgba(0,230,118,0.12); border: 1px solid rgba(0,230,118,0.35); color: #6ee7b7; }
+    .msg.err-box { background: rgba(255,61,113,0.14); border: 1px solid rgba(255,61,113,0.35); color: #fda4af; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/" class="brand">
+      <img src="{{ url_for('static', filename='img/icon.svg') }}" width="26" height="26" alt="Logo" />
+      <span>{{ business_name }} · Journal &amp; Backtests</span>
+    </a>
+    <nav>
+      <a href="/">Terminal</a>
+      <a href="/educator">Educator Cohorts</a>
+      <a href="/pricing">Pricing</a>
+    </nav>
+  </header>
+
+  <div class="wrap">
+    <div id="msg-box" class="msg" hidden></div>
+
+    <div class="bar">
+      <div class="tabs">
+        <button id="tab-personal" class="active" type="button">Personal Wallet</button>
+        <button id="tab-batch" type="button">Active Cohort</button>
+        <button id="tab-replay" type="button">Replay Practice</button>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <a href="/api/journal/export.csv" class="btn btn-ghost">Export Journal CSV</a>
+        <button id="reset-wallet-btn" class="btn btn-danger" type="button">Reset Personal Wallet</button>
+      </div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi"><span>Available Cash</span><b id="k-cash">—</b></div>
+      <div class="kpi"><span>Net Realized PnL</span><b id="k-pnl">—</b></div>
+      <div class="kpi"><span>Return %</span><b id="k-ret">—</b></div>
+      <div class="kpi"><span>Win Rate</span><b id="k-wr">—</b></div>
+      <div class="kpi"><span>Profit Factor</span><b id="k-pf">—</b></div>
+    </div>
+
+    <div class="card">
+      <h3>Open Paper Positions</h3>
+      <table>
+        <thead><tr><th>Symbol</th><th>Side</th><th>Qty</th><th>Entry</th><th>Stop / Target</th><th>Tag</th><th>Action</th></tr></thead>
+        <tbody id="pos-body"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>Closed Trade Journal (Auto-Logged + Notes)</h3>
+      <table>
+        <thead><tr><th>Closed</th><th>Symbol</th><th>Side</th><th>Entry &rarr; Exit</th><th>Net PnL</th><th>Mood</th><th>Notes</th></tr></thead>
+        <tbody id="j-body"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>Saved Cloud Strategy Backtests</h3>
+      <table>
+        <thead><tr><th>Date</th><th>Market</th><th>Strategy</th><th>Return %</th><th>Win Rate</th><th>Max DD</th><th>Profit Factor</th><th>Trades</th></tr></thead>
+        <tbody id="bt-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const csrf = document.querySelector('meta[name="csrf-token"]').content;
+      const msgBox = document.getElementById("msg-box");
+      let currentTab = "personal";
+
+      function notify(txt, ok) {
+        msgBox.textContent = txt;
+        msgBox.className = "msg " + (ok ? "ok-box" : "err-box");
+        msgBox.hidden = false;
+      }
+
+      async function loadPortfolio() {
+        const isReplay = currentTab === "replay" ? "1" : "0";
+        const mode = currentTab === "batch" ? "batch" : "personal";
+        const r = await fetch(`/api/paper/portfolio?mode=${mode}&replay=${isReplay}`);
+        const d = await r.json();
+
+        document.getElementById("k-cash").textContent = d.mode === "replay" ? "Practice" : "₹" + Number(d.cash).toLocaleString();
+        const pnlEl = document.getElementById("k-pnl");
+        pnlEl.textContent = (d.stats.net_pnl >= 0 ? "+" : "") + "₹" + Number(d.stats.net_pnl).toLocaleString();
+        pnlEl.className = d.stats.net_pnl >= 0 ? "ok" : "bad";
+        const retEl = document.getElementById("k-ret");
+        retEl.textContent = (d.stats.return_pct >= 0 ? "+" : "") + d.stats.return_pct + "%";
+        retEl.className = d.stats.return_pct >= 0 ? "ok" : "bad";
+        document.getElementById("k-wr").textContent = d.stats.win_rate_pct + "%";
+        document.getElementById("k-pf").textContent = d.stats.profit_factor;
+
+        const posBody = document.getElementById("pos-body");
+        posBody.innerHTML = "";
+        if (!d.positions.length) {
+          const tr = document.createElement("tr");
+          const td = document.createElement("td"); td.colSpan = 7; td.style.color = "#64748b";
+          td.textContent = "No open positions in this mode.";
+          tr.appendChild(td);
+          posBody.appendChild(tr);
+        } else {
+          d.positions.forEach(p => {
+            const tr = document.createElement("tr");
+            const td1 = document.createElement("td"); td1.textContent = `${p.symbol} (${p.source})`;
+            const td2 = document.createElement("td"); td2.textContent = p.side.toUpperCase(); td2.className = p.side === "long" ? "ok" : "bad";
+            const td3 = document.createElement("td"); td3.textContent = p.qty;
+            const td4 = document.createElement("td"); td4.textContent = p.avg_entry_price;
+            const td5 = document.createElement("td"); td5.textContent = `${p.stop_loss || "—"} / ${p.take_profit || "—"}`;
+            const td6 = document.createElement("td"); td6.textContent = p.strategy_tag;
+            const td7 = document.createElement("td");
+            const closeBtn = document.createElement("button");
+            closeBtn.className = "btn btn-danger";
+            closeBtn.style.padding = "5px 10px";
+            closeBtn.textContent = p.is_replay ? "Close in Replay Terminal" : "Close @ Market";
+            closeBtn.disabled = p.is_replay;
+            closeBtn.addEventListener("click", async () => {
+              const res = await fetch(`/api/paper/positions/${p.id}/close`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+                body: JSON.stringify({}),
+              });
+              const out = await res.json();
+              if (!res.ok) notify(out.error || "Close failed", false);
+              else { notify(`Closed ${p.symbol} (Net PnL ₹${out.trade.net_pnl})`, true); loadPortfolio(); }
+            });
+            td7.appendChild(closeBtn);
+            tr.append(td1, td2, td3, td4, td5, td6, td7);
+            posBody.appendChild(tr);
+          });
+        }
+
+        const jBody = document.getElementById("j-body");
+        jBody.innerHTML = "";
+        if (!d.journal.length) {
+          const tr = document.createElement("tr");
+          const td = document.createElement("td"); td.colSpan = 7; td.style.color = "#64748b";
+          td.textContent = "No closed journal trades yet.";
+          tr.appendChild(td);
+          jBody.appendChild(tr);
+        } else {
+          d.journal.forEach(t => {
+            const tr = document.createElement("tr");
+            const td1 = document.createElement("td"); td1.textContent = new Date(t.closed_at).toLocaleString();
+            const td2 = document.createElement("td"); td2.textContent = t.symbol;
+            const td3 = document.createElement("td"); td3.textContent = t.side.toUpperCase(); td3.className = t.side === "long" ? "ok" : "bad";
+            const td4 = document.createElement("td"); td4.textContent = `${t.entry_price} → ${t.exit_price}`;
+            const td5 = document.createElement("td"); td5.textContent = `${t.net_pnl >= 0 ? "+" : ""}₹${t.net_pnl} (${t.pnl_pct}%)`; td5.className = t.net_pnl >= 0 ? "ok" : "bad";
+            const td6 = document.createElement("td");
+            const moodSel = document.createElement("select");
+            moodSel.className = "inline-mood";
+            ["disciplined", "confident", "fomo", "fearful", "revenge", "neutral"].forEach(m => {
+              const o = document.createElement("option"); o.value = m; o.textContent = m;
+              if (m === t.mood) o.selected = true;
+              moodSel.appendChild(o);
+            });
+            moodSel.addEventListener("change", () => saveJournalMeta(t.id, { mood: moodSel.value }));
+            td6.appendChild(moodSel);
+
+            const td7 = document.createElement("td");
+            const noteInp = document.createElement("input");
+            noteInp.className = "inline-note";
+            noteInp.value = t.notes || "";
+            noteInp.placeholder = "Write lesson learned…";
+            noteInp.addEventListener("change", () => saveJournalMeta(t.id, { notes: noteInp.value }));
+            td7.appendChild(noteInp);
+
+            tr.append(td1, td2, td3, td4, td5, td6, td7);
+            jBody.appendChild(tr);
+          });
+        }
+      }
+
+      async function saveJournalMeta(id, patch) {
+        const r = await fetch(`/api/journal/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+          body: JSON.stringify(patch),
+        });
+        if (r.ok) notify("Journal updated.", true);
+      }
+
+      async function loadBacktests() {
+        const r = await fetch("/api/backtests");
+        const d = await r.json();
+        const tb = document.getElementById("bt-body");
+        tb.innerHTML = "";
+        (d.backtests || []).forEach(b => {
+          const tr = document.createElement("tr");
+          const c1 = document.createElement("td"); c1.textContent = new Date(b.created_at).toLocaleDateString();
+          const c2 = document.createElement("td"); c2.textContent = `${b.symbol} (${b.interval})`;
+          const c3 = document.createElement("td"); c3.textContent = b.strategy_name;
+          const c4 = document.createElement("td"); c4.textContent = b.total_return_pct + "%"; c4.className = b.total_return_pct >= 0 ? "ok" : "bad";
+          const c5 = document.createElement("td"); c5.textContent = b.win_rate_pct + "%";
+          const c6 = document.createElement("td"); c6.textContent = b.max_drawdown_pct + "%";
+          const c7 = document.createElement("td"); c7.textContent = b.profit_factor;
+          const c8 = document.createElement("td"); c8.textContent = b.total_trades;
+          tr.append(c1, c2, c3, c4, c5, c6, c7, c8);
+          tb.appendChild(tr);
+        });
+      }
+
+      ["personal", "batch", "replay"].forEach(tab => {
+        document.getElementById("tab-" + tab).addEventListener("click", () => {
+          currentTab = tab;
+          document.querySelectorAll(".tabs button").forEach(b => b.classList.remove("active"));
+          document.getElementById("tab-" + tab).classList.add("active");
+          loadPortfolio();
+        });
+      });
+
+      document.getElementById("reset-wallet-btn").addEventListener("click", async () => {
+        if (!confirm("Reset personal open positions & restore ₹10,00,000 paper cash?")) return;
+        const r = await fetch("/api/paper/reset", { method: "POST", headers: { "X-CSRF-Token": csrf } });
+        if (r.ok) { notify("Personal wallet reset to ₹10,00,000.", true); loadPortfolio(); }
+      });
+
+      loadPortfolio();
+      loadBacktests();
+    })();
+  </script>
+</body>
+</html>

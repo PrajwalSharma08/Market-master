@@ -41,8 +41,8 @@
 
   function fmtPrice(p) {
     if (p == null || !isFinite(p)) return "—";
-    if (p >= 1000) return p.toLocaleString(undefined, { maximumFractionDigits: 2 });
-    if (p >= 1)    return p.toFixed(4);
+    if (p >= 100) return p.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (p >= 1)   return p.toFixed(4).replace(/0+$/, "").replace(/\.$/, ".00");
     return p.toFixed(6);
   }
 
@@ -99,9 +99,11 @@
       this.elSource   = node.querySelector(".pane__source");
       this.elSymbol   = node.querySelector(".pane__symbol");
       this.elInterval = node.querySelector(".pane__interval");
-      this.elIndBtn   = node.querySelector(".pane__indicators");
-      this.elBtBtn    = node.querySelector(".pane__backtest");
-      this.elRefresh  = node.querySelector(".pane__refresh");
+      this.elIndBtn    = node.querySelector(".pane__indicators");
+      this.elBtBtn     = node.querySelector(".pane__backtest");
+      this.elPaperBtn  = node.querySelector(".pane__paper");
+      this.elReplayBtn = node.querySelector(".pane__replay");
+      this.elRefresh   = node.querySelector(".pane__refresh");
 
       this.elTicker   = node.querySelector(".pane__ticker");
       this.elTickerSym    = node.querySelector(".pane__ticker-symbol");
@@ -177,12 +179,68 @@
       this.backtest = new window.BacktestPanel(this.el, {
         getBars: () => this._bars,
         getSeries: () => this.series,
+        getMeta: () => ({
+          source: this.state.source,
+          symbol: this.state.symbol,
+          interval: this.state.interval,
+        }),
         state: this.state.backtest,
         onState: (s) => {
           this.state.backtest = s;
           this.onStateChange(this.state);
         },
       });
+
+      if (window.ReplayBar) {
+        this.replay = new window.ReplayBar(this.el, {
+          getBars: () => this._bars,
+          onRenderSlice: (slice, lastBar) => {
+            this.series.setData(slice);
+            this.indicators.setBars(slice);
+            if (lastBar) {
+              this._lastClose = lastBar.close;
+              this._renderTicker(lastBar.close);
+            }
+          },
+          onExit: () => {
+            this.series.setData(this._bars);
+            this.indicators.setBars(this._bars);
+            if (this._bars.length) {
+              const last = this._bars[this._bars.length - 1];
+              this._lastClose = last.close;
+              this._renderTicker(last.close);
+            }
+            this.paperDrawer && this.paperDrawer.refreshQuote();
+          },
+          onTick: () => {
+            this.paperDrawer && this.paperDrawer.refreshQuote();
+          },
+          onRequirePro: (msg) => {
+            window.AppSession && window.AppSession.showUpgrade(msg);
+          },
+        });
+      }
+
+      if (window.PaperDrawer) {
+        this.paperDrawer = new window.PaperDrawer(this.el, {
+          getMeta: () => ({
+            source: this.state.source,
+            symbol: this.state.symbol,
+            interval: this.state.interval,
+          }),
+          getPrice: () => {
+            if (this.replay && this.replay.isActive()) {
+              return this.replay.currentPrice();
+            }
+            return this._lastClose;
+          },
+          isReplaying: () => !!(this.replay && this.replay.isActive()),
+          onRequireAuth: () => { window.location.href = "/login?next=/"; },
+          onRequireUpgrade: (msg) => {
+            window.AppSession && window.AppSession.showUpgrade(msg);
+          },
+        });
+      }
 
       // Autocomplete attaches to the symbol input. We strip it of any
       // leftover datalist association so the dropdown takes over.
@@ -221,6 +279,12 @@
       this.elRefresh.addEventListener("click", () => this._reload());
       this.elIndBtn .addEventListener("click", () => this.indPopover.toggle());
       this.elBtBtn  .addEventListener("click", () => this.backtest.toggle());
+      if (this.elPaperBtn && this.paperDrawer) {
+        this.elPaperBtn.addEventListener("click", () => this.paperDrawer.toggle());
+      }
+      if (this.elReplayBtn && this.replay) {
+        this.elReplayBtn.addEventListener("click", () => this.replay.toggle());
+      }
     }
 
     _commitFromControls() {
@@ -264,6 +328,10 @@
 
     async _reload() {
       this._teardownSub();
+      if (this.replay) this.replay.exit(true);
+      if (this.backtest && typeof this.backtest.resetResults === "function") {
+        this.backtest.resetResults();
+      }
       this._setStatus("loading");
       this.series.setData([]);
       this._bars = [];
@@ -333,6 +401,15 @@
     }
 
     _onBar(bar) {
+      if (this.replay && this.replay.isActive()) {
+        // Sync underlying full array quietly without disturbing active replay slice.
+        if (this._bars.length && this._bars[this._bars.length - 1].time === bar.time) {
+          this._bars[this._bars.length - 1] = bar;
+        } else if (!this._bars.length || bar.time > this._bars[this._bars.length - 1].time) {
+          this._bars.push(bar);
+        }
+        return;
+      }
       // Order guard: lightweight-charts' update() throws on out-of-order time.
       if (this._lastBarTime != null && bar.time < this._lastBarTime) return;
       try {
@@ -368,6 +445,7 @@
       }
       this._lastClose = price;
       this._flash(dir);
+      if (this.paperDrawer) this.paperDrawer.refreshQuote();
     }
 
     _flash(direction) {
@@ -387,9 +465,12 @@
     destroy() {
       this._teardownSub();
       if (this._flashTimer) { clearTimeout(this._flashTimer); this._flashTimer = null; }
+      if (this._ro) { try { this._ro.disconnect(); } catch (_) {} this._ro = null; }
       try { this.indicators && this.indicators.destroy(); } catch (_) {}
       try { this.indPopover && this.indPopover.destroy(); } catch (_) {}
       try { this.backtest   && this.backtest.destroy();   } catch (_) {}
+      try { this.replay     && this.replay.destroy();     } catch (_) {}
+      try { this.paperDrawer && this.paperDrawer.destroy(); } catch (_) {}
       try { this.autocomplete && this.autocomplete.destroy(); } catch (_) {}
       try { this.chart && this.chart.remove(); } catch (_) {}
       this.chart = null;

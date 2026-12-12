@@ -12,8 +12,11 @@
 (function () {
   "use strict";
 
+  let _uid = 0;
+
   class IndicatorPopover {
     constructor(paneRoot, opts) {
+      this._uid = ++_uid;
       this.paneRoot = paneRoot;
       this.manager  = opts.manager;
       this.onChange = opts.onChange || (() => {});
@@ -102,7 +105,7 @@
 
     _buildParamForm(root, ind, params) {
       for (const spec of ind.paramSpec) {
-        const id = `ip-${ind.id}-${spec.key}`;
+        const id = `ip-${this._uid}-${ind.id}-${spec.key}`;
         const row = document.createElement("div");
         row.className = "ind-param";
         if (spec.type === "color") {

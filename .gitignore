@@ -1,7 +1,10 @@
 __pycache__/
 *.pyc
 .vercel/
+.vercel
 .env
 node_modules/
-
-.vercel
+instance/
+*.db
+*.sqlite
+*.sqlite3

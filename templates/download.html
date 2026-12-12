@@ -3,33 +3,62 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Download Market Master Pro App</title>
+  <title>Install Market Master Lab App</title>
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/icon.svg') }}">
   <style>
     body { font-family: 'Inter', system-ui, -apple-system, sans-serif; text-align: center; padding: 40px 20px; background: #090d16; color: #f1f5f9; }
-    .card { max-width: 480px; margin: 0 auto; background: #151d30; border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 32px; box-shadow: 0 12px 32px rgba(0,0,0,0.5); }
-    .icon { width: 72px; height: 72px; background: linear-gradient(135deg, #3b82f6, #6366f1); border-radius: 16px; margin: 0 auto 16px; display: flex; align-items: center; justify-content: center; font-size: 32px; color: white; }
+    .card { max-width: 520px; margin: 0 auto; background: #151d30; border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 32px; box-shadow: 0 12px 32px rgba(0,0,0,0.5); }
+    .icon { width: 72px; height: 72px; margin: 0 auto 16px; }
     h1 { font-size: 22px; margin: 0 0 8px; }
-    p { color: #94a3b8; font-size: 14px; margin-bottom: 24px; }
-    .btn { display: inline-block; background: linear-gradient(135deg, #00e676, #00b0ff); color: #090d16; font-weight: 700; font-size: 15px; text-decoration: none; padding: 14px 28px; border-radius: 10px; box-shadow: 0 4px 16px rgba(0,230,118,0.3); transition: transform 150ms ease; }
-    .btn:hover { transform: translateY(-2px); }
-    .features { text-align: left; margin-top: 24px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 20px; font-size: 13px; color: #cbd5e1; }
-    .features li { margin-bottom: 8px; }
+    p { color: #94a3b8; font-size: 14px; margin-bottom: 20px; line-height: 1.5; }
+    .btn { display: inline-block; background: linear-gradient(135deg, #00e676, #00b0ff); color: #090d16; font-weight: 700; font-size: 15px; text-decoration: none; padding: 13px 26px; border-radius: 10px; border: none; cursor: pointer; box-shadow: 0 4px 16px rgba(0,230,118,0.28); }
+    .btn-alt { display: inline-block; margin-top: 10px; color: #93c5fd; font-size: 13px; text-decoration: none; }
+    .features { text-align: left; margin-top: 24px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 20px; font-size: 13px; color: #cbd5e1; list-style: none; padding-left: 0; }
+    .features li { margin-bottom: 10px; }
+    .hint { margin-top: 16px; padding: 12px; border-radius: 10px; background: rgba(59,130,246,0.1); border: 1px solid rgba(59,130,246,0.25); font-size: 12px; color: #cbd5e1; text-align: left; }
   </style>
 </head>
 <body>
   <div class="card">
-    <div class="icon">📈</div>
-    <h1>Market Master Pro</h1>
-    <p>Official Android Mobile Application</p>
-    
-    <a href="/MarketMaster.apk" class="btn">⬇ Download Android App (.apk)</a>
+    <img class="icon" src="{{ url_for('static', filename='img/icon.svg') }}" alt="Market Master Lab" />
+    <h1>Market Master Lab</h1>
+    <p>Install directly on Android, iOS, or Desktop as a fast Progressive Web App (PWA) with zero store delay.</p>
+
+    <button id="pwa-install-btn" class="btn" type="button" hidden>Install App Now</button>
+    <a href="/" class="btn" id="open-terminal-btn">Open Trading & Backtest Lab</a>
+
+    <div class="hint">
+      <strong>Mobile Install Guide:</strong><br/>
+      • <strong>Android (Chrome):</strong> Tap the browser menu (&#8942;) &rarr; <em>Add to Home screen / Install app</em>.<br/>
+      • <strong>iPhone (Safari):</strong> Tap Share &rarr; <em>Add to Home Screen</em>.
+    </div>
 
     <ul class="features">
-      <li>✅ Real-Time Multi-Asset Charts</li>
-      <li>✅ Built-in Technical Indicators (EMA, RSI, MACD)</li>
-      <li>✅ Native Full-Screen Mobile Experience</li>
-      <li>✅ 100% Free & Safe Direct Installation</li>
+      <li>Multi-pane live charts + Paper Trading Wallet</li>
+      <li>Bar-by-Bar Market Replay &amp; Strategy Backtesting</li>
+      <li>Educator Cohorts &amp; Live Batch Leaderboards</li>
+      <li>Google Sign-In &amp; Email OTP Security</li>
     </ul>
+
+    <a href="/pricing" class="btn-alt">View Pro &amp; Educator Plans &rarr;</a>
   </div>
+
+  <script>
+    let deferredPrompt = null;
+    const installBtn = document.getElementById('pwa-install-btn');
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      installBtn.hidden = false;
+    });
+    installBtn.addEventListener('click', async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      installBtn.hidden = true;
+    });
+  </script>
 </body>
 </html>

@@ -1,19 +1,18 @@
 {
+  "id": "/",
   "short_name": "Market Master",
-  "name": "Market Master Pro — Live Trading Dashboard",
+  "name": "Market Master Lab — Paper Trading, Backtesting & Cohort Platform",
+  "description": "Multi-chart live market lab with strategy backtesting, bar-by-bar replay, paper trading, and educator cohorts.",
   "icons": [
     {
-      "src": "https://img.icons8.com/color/192/000000/line-chart.png",
-      "type": "image/png",
-      "sizes": "192x192"
-    },
-    {
-      "src": "https://img.icons8.com/color/512/000000/line-chart.png",
-      "type": "image/png",
-      "sizes": "512x512"
+      "src": "/static/img/icon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any",
+      "purpose": "any maskable"
     }
   ],
   "start_url": "/",
+  "scope": "/",
   "background_color": "#090d16",
   "theme_color": "#0f172a",
   "display": "standalone",

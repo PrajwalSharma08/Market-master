@@ -13,6 +13,8 @@
 (function () {
   "use strict";
 
+  let _btUid = 0;
+
   const DEFAULT_STATE = {
     open: false,
     strategy: "ema_cross",
@@ -25,9 +27,11 @@
 
   class BacktestPanel {
     constructor(paneRoot, opts) {
+      this._uid       = ++_btUid;
       this.paneRoot   = paneRoot;
       this.getBars    = opts.getBars;
       this.getSeries  = opts.getSeries;
+      this.getMeta    = opts.getMeta || (() => ({}));
       this.onState    = opts.onState || (() => {});
       this.state = Object.assign({}, DEFAULT_STATE, opts.state || {});
       this._lastResult = null;
@@ -73,6 +77,8 @@
               <input type="checkbox" class="bt-markers" />
               <span>Show buy/sell markers on chart</span>
             </label>
+            <button type="button" class="bt-save">Save Run to Cloud Lab</button>
+            <div class="bt-save-msg" hidden></div>
           </section>
         </div>`;
       this.paneRoot.appendChild(el);
@@ -89,6 +95,8 @@
       this.elStats    = el.querySelector(".bt-stats");
       this.elEquity   = el.querySelector(".bt-equity");
       this.elMarkers  = el.querySelector(".bt-markers");
+      this.elSave     = el.querySelector(".bt-save");
+      this.elSaveMsg  = el.querySelector(".bt-save-msg");
 
       // Populate strategy dropdown
       for (const s of window.Strategies.list()) {
@@ -121,6 +129,7 @@
         this._save();
       });
       this.elRun.addEventListener("click", () => this.run());
+      this.elSave.addEventListener("click", () => this.saveCloud());
     }
 
     _renderStrategyForm() {
@@ -131,7 +140,7 @@
       for (const spec of strat.paramSpec) {
         const row = document.createElement("div");
         row.className = "bt-row";
-        const id = `bt-p-${spec.key}`;
+        const id = `bt-p-${this._uid}-${spec.key}`;
         const min = spec.min != null ? `min="${spec.min}"` : "";
         const max = spec.max != null ? `max="${spec.max}"` : "";
         const step = spec.type === "float" ? `step="0.1"` : `step="1"`;
@@ -150,6 +159,69 @@
     _save() { this.onState(this.state); }
 
     /* --------------------------------------------------------------- run */
+
+    resetResults() {
+      this._lastResult = null;
+      if (this._markersPrim) {
+        try { this._markersPrim.setMarkers([]); } catch (_) {}
+      }
+      this.elResults.hidden = true;
+      if (this.elSaveMsg) this.elSaveMsg.hidden = true;
+    }
+
+    async saveCloud() {
+      if (!this._lastResult) return;
+      const sess = window.AppSession;
+      if (!sess || !sess.user()) {
+        window.location.href = "/login";
+        return;
+      }
+      const meta = this.getMeta();
+      const strat = window.Strategies.get(this.state.strategy);
+      const s = this._lastResult.stats;
+      this.elSave.disabled = true;
+      try {
+        const r = await fetch("/api/backtests", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": sess.csrfToken() },
+          body: JSON.stringify({
+            source: meta.source,
+            symbol: meta.symbol,
+            interval: meta.interval,
+            strategy_id: this.state.strategy,
+            strategy_name: strat ? strat.name : this.state.strategy,
+            params: Object.assign({}, strat ? strat.defaults : {}, this.state.params || {}),
+            capital: this.state.capital,
+            total_return_pct: s.totalReturnPct,
+            win_rate_pct: s.winRatePct,
+            max_drawdown_pct: s.maxDrawdownPct,
+            profit_factor: Number.isFinite(s.profitFactor) ? s.profitFactor : 99.9,
+            sharpe: s.sharpe,
+            total_trades: s.totalTrades,
+          }),
+        });
+        const d = await r.json();
+        this.elSaveMsg.hidden = false;
+        if (r.status === 403 && d.code === "upgrade_required") {
+          this.elSaveMsg.textContent = d.error;
+          this.elSaveMsg.className = "bt-save-msg err";
+          return;
+        }
+        if (!r.ok) {
+          this.elSaveMsg.textContent = d.error || "Could not save run.";
+          this.elSaveMsg.className = "bt-save-msg err";
+          return;
+        }
+        this.elSaveMsg.textContent = "Saved to Cloud Journal!";
+        this.elSaveMsg.className = "bt-save-msg ok";
+      } catch (_) {
+        this.elSaveMsg.hidden = false;
+        this.elSaveMsg.textContent = "Network error saving run.";
+        this.elSaveMsg.className = "bt-save-msg err";
+      } finally {
+        this.elSave.disabled = false;
+      }
+    }
 
     run() {
       const bars = this.getBars();
