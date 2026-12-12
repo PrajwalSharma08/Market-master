@@ -138,7 +138,15 @@ def create_app() -> Flask:
 
     @flask_app.route("/healthz")
     def healthz():
-        return jsonify({"status": "ok", "service": "market-master-lab"})
+        from sqlalchemy import text
+        db = SessionLocal()
+        try:
+            db.execute(text("SELECT 1"))
+            dialect = db.bind.dialect.name if db.bind else "unknown"
+            return jsonify({"status": "ok", "service": "market-master-lab", "db": dialect})
+        except Exception as exc:
+            logger.error("Healthz DB check failed: %s", exc)
+            return jsonify({"status": "error", "service": "market-master-lab"}), 503
 
     # -----------------------------------------------------------------------
     # Cloud Workspace Layout Persistence

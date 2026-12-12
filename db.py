@@ -39,6 +39,10 @@ def _make_engine(db_url: str):
     kwargs: dict = {"future": True, "pool_pre_ping": True}
     if db_url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
+    else:
+        kwargs["pool_recycle"] = 240
+        kwargs["pool_size"] = 5
+        kwargs["max_overflow"] = 5
     eng = create_engine(db_url, **kwargs)
     if db_url.startswith("sqlite"):
         @event.listens_for(eng, "connect")
