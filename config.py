@@ -73,7 +73,9 @@ def _normalize_db_url(raw: str) -> str:
         db_path = os.path.join(INSTANCE_DIR, "market_master.db").replace("\\", "/")
         return f"sqlite:///{db_path}"
     if url.startswith("postgres://"):
-        url = "postgresql://" + url[len("postgres://"):]
+        url = "postgresql+psycopg://" + url[len("postgres://"):]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+psycopg://" + url[len("postgresql://"):]
     return url
 
 
