@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import json
 import logging
+import netrc  # noqa: F401 — pre-import before worker threads start
 import os
+import socket
 import threading
 import time
 from datetime import timedelta
 
+import urllib3.util.connection as urllib3_conn
 from flask import Flask, jsonify, redirect, render_template, request, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -41,6 +44,10 @@ logger = logging.getLogger(__name__)
 
 
 def create_app() -> Flask:
+    if Config.IS_PRODUCTION:
+        # Cloud containers like Render Free Tier lack outbound IPv6 routing; force IPv4 to avoid 60s DNS/connect stalls.
+        urllib3_conn.allowed_gai_family = lambda: socket.AF_INET
+
     flask_app = Flask(__name__, static_folder="static", template_folder="templates")
     flask_app.wsgi_app = ProxyFix(flask_app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
@@ -58,6 +65,10 @@ def create_app() -> Flask:
     flask_app.register_blueprint(payments_bp)
     flask_app.register_blueprint(paper_bp)
     flask_app.register_blueprint(batches_bp)
+
+    @flask_app.before_request
+    def _lazy_bootstrap():
+        _bootstrap_once()
 
     @flask_app.teardown_appcontext
     def _shutdown_session(_exc=None):
@@ -321,6 +332,7 @@ def create_app() -> Flask:
 
 _HL_REFRESH_SECS = 6 * 60 * 60
 _BOOTSTRAPPED = False
+_BOOT_LOCK = threading.Lock()
 
 
 def _refresh_hyperliquid_universe() -> None:
@@ -343,12 +355,14 @@ def _bootstrap_once() -> None:
     global _BOOTSTRAPPED
     if _BOOTSTRAPPED or os.environ.get("DISABLE_HL_BOOTSTRAP") == "1":
         return
-    _BOOTSTRAPPED = True
-    threading.Thread(target=_hl_loop, name="hl-meta-refresh", daemon=True).start()
+    with _BOOT_LOCK:
+        if _BOOTSTRAPPED:
+            return
+        _BOOTSTRAPPED = True
+        threading.Thread(target=_hl_loop, name="hl-meta-refresh", daemon=True).start()
 
 
 app = create_app()
-_bootstrap_once()
 
 
 if __name__ == "__main__":
